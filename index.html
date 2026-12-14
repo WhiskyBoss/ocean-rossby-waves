@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海洋 Rossby 波 Ocean Rossby Waves</title>
+<style>
+:root{--bg:#081426;--panel:#0c2740;--panel2:#10334f;--ink:#eaf3fb;--muted:#9db9d4;--accent:#ffb454;--accent2:#41d9c3;--line:#1e4a68;--bad:#ff7a7a}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;background:linear-gradient(180deg,#040d1a,var(--bg) 30%);color:var(--ink);line-height:1.55}
+header{padding:22px 16px 8px;max-width:1180px;margin:0 auto}
+h1{margin:0;font-size:clamp(1.5rem,4.5vw,2.4rem)}
+h1 .en{color:var(--accent2);font-size:.62em;display:block;font-weight:600}
+.sub{color:var(--muted);max-width:76ch;margin:.5em 0 0}
+main{max-width:1180px;margin:0 auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.controls{display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:760px){.controls{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1020px){.controls{grid-template-columns:repeat(3,1fr)}}
+label{display:block;font-size:.92rem;color:var(--muted)}
+label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);margin:6px 0 2px}
+select{background:#052136;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px;width:100%;margin-top:6px}
+.hint{font-size:.8rem;color:var(--muted)}
+canvas{width:100%;height:auto;display:block;background:#052136;border-radius:10px;border:1px solid var(--line)}
+.figcap{font-size:.85rem;color:var(--muted);margin-top:8px}
+.stats{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{font-size:.8rem;color:var(--muted)}
+.stat .v{font-size:1.13rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{font-size:.8rem;color:var(--muted)}
+.warn{color:var(--bad);font-weight:600;min-height:1.4em}
+.eq{background:#052136;border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9rem;white-space:pre}
+button{background:var(--accent);color:#231300;border:0;border-radius:9px;padding:9px 15px;font-weight:700;cursor:pointer;font-size:.95rem}
+button.ghost{background:transparent;color:var(--accent2);border:1px solid var(--accent2)}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+footer{max-width:1180px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+<h1>海洋 Rossby 波<span class="en">Ocean Rossby Waves on a β-Plane</span></h1>
+<p class="sub">科氏參數隨緯度變化（β 效應）讓大尺度海洋擾動以 Rossby 波形式向西傳播。本頁以 <b>Arakawa C 網格 + RK4</b> 直接時間積分線性化淺水方程（β 平面、反射邊界），可觀察相位向西、波包能量（群速）方向不同、以及波撞到西邊界的反射。教學模型：單層約化重力、尺度與時間經示意縮放以便觀察。</p>
+</header>
+<main>
+<section class="card">
+<div class="controls">
+<div><label>初始條件</label>
+<select id="mode">
+<option value="packet" selected>波包（高斯包絡 × 平面波）</option>
+<option value="plane">平面波（填滿全域）</option>
+<option value="bump">單一海面隆起（地轉調整）</option>
+</select>
+<div class="hint">更換後自動重新初始化；初速以地轉平衡給定，減少重力波雜訊</div></div>
+<div><label>中心緯度 φ₀ <b id="latVal"></b></label>
+<input type="range" id="lat" min="-60" max="60" step="5" value="45">
+<div class="hint">決定 f₀ 與 β = 2Ωcosφ₀/R；兩半球相位皆向西</div></div>
+<div><label>變形半徑 R<sub>d</sub> <b id="rdVal"></b></label>
+<input type="range" id="rd" min="60" max="400" step="10" value="160">
+<div class="hint">km；越大長波西傳越快（c<sub>x</sub> → −βR<sub>d</sub>²）</div></div>
+<div><label>東西波長 λ<sub>x</sub> <b id="lxVal"></b></label>
+<input type="range" id="lx" min="500" max="3000" step="50" value="1500">
+<div class="hint">km；短波的群速可轉為向東，相位仍向西</div></div>
+<div><label>南北波長 λ<sub>y</sub> <b id="lyVal"></b></label>
+<input type="range" id="ly" min="600" max="4000" step="100" value="2000">
+<div class="hint">km；k<sub>y</sub> ≠ 0 時群速帶南北分量</div></div>
+<div><label>振幅 <b id="ampVal"></b></label>
+<input type="range" id="amp" min="0.1" max="1" step="0.05" value="0.5">
+<div class="hint">m（海面高度異常，示意量級）</div></div>
+<div><label>播放速度 <b id="speedVal"></b></label>
+<input type="range" id="speed" min="1" max="120" step="1" value="12">
+<div class="hint">每畫面 RK4 步數；時間步長由 CFL 條件自動決定</div></div>
+</div>
+<div class="btnrow">
+<button type="button" id="playBtn">⏸ 暫停</button>
+<button type="button" id="stepBtn" class="ghost">單步 ×20</button>
+<button type="button" id="resetBtn" class="ghost">重新初始化</button>
+<span class="hint" id="clock"></span>
+</div>
+<p class="warn" id="warn"></p>
+</section>
+
+<section class="card">
+<canvas id="map" width="960" height="720" aria-label="Rossby 波海面高度與流速場"></canvas>
+<p class="figcap">圖：海面高度異常 η（紅正藍負）與水平流速箭頭。領域 3000 × 2250 km、四邊為反射邊界（法向流速為零）。右上角箭頭：橘＝理論相速（恆向西）、青＝理論群速（能量傳播方向，可斜向甚至向東）。注意波峰向西移動的同時，波包包絡可能往不同方向走；撞到西邊界後波會反射並形成駐波式圖案。</p>
+</section>
+
+<section class="card">
+<h2 style="margin-top:0">理論色散關係 vs 模擬診斷</h2>
+<div class="stats" id="stats"></div>
+</section>
+
+<section class="card">
+<h2 style="margin-top:0">方程式與方法（教學模型）</h2>
+<div class="eq">線性化淺水方程（β 平面 f = f₀ + βy，約化重力 g′）：
+  ∂u/∂t − f v = −g′ ∂η/∂x
+  ∂v/∂t + f u = −g′ ∂η/∂y
+  ∂η/∂t + H(∂u/∂x + ∂v/∂y) = 0
+色散關係：ω = −βk_x / (k_x² + k_y² + R_d⁻²)，R_d = √(g′H)/|f₀|
+相速 c_px = ω/k_x &lt; 0（恆向西）
+群速 c_gx = β(k_x² − k_y² − R_d⁻²)/(k²+R_d⁻²)²，c_gy = 2βk_xk_y/(k²+R_d⁻²)²</div>
+<p>數值方法：Arakawa C 交錯網格（η 在格心、u/v 在格面），科氏項以四點平均耦合，RK4 時間積分，dt 取 CFL 條件的 0.35 倍以保穩定；邊界法向流速固定為零（全反射）。診斷量包含總能量與平均 η（封閉海盆應守恆）及 η² 能量重心位置，可與理論群速對照。真實海洋為多層、含地形與平均流，本頁為理想化示意。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途之教學模型與示意模擬，尺度、參數與時間均經理想化縮放，不構成航行、漁業或任何作業決策建議；實際海流與海面高度請以官方海洋預報與衛星觀測資料為準。</p>
+</footer>
+<script>
+(function(){
+'use strict';
+var OMEGA=7.2921159e-5, RE=6371000, H=1000;
+var NX=72, NY=54, LX=3000e3, LY=2250e3, DX=LX/NX, DY=LY/NY;
+var eta=new Float64Array(NX*NY);
+var u=new Float64Array((NX+1)*NY);   // x-faces
+var v=new Float64Array(NX*(NY+1));   // y-faces
+var state={mode:'packet',lat:45,RdKm:160,lambdaXKm:1500,lambdaYKm:2000,amp:0.5,
+  speed:12,playing:true,t:0,steps:0};
+function coriolis(lat){return 2*OMEGA*Math.sin(lat*Math.PI/180);}
+function beta(lat){return 2*OMEGA*Math.cos(lat*Math.PI/180)/RE;}
+function derived(){
+  var f0=coriolis(state.lat),Rd=state.RdKm*1000;
+  var c=Math.abs(f0)*Rd;               // gravity wave speed sqrt(g'H)
+  var gp=c*c/H;                        // reduced gravity
+  var dt=Math.min(0.35*Math.min(DX,DY)/Math.max(c,0.5),10800);
+  return{f0:f0,beta:beta(state.lat),Rd:Rd,c:c,gp:gp,dt:dt};
+}
+function dispersion(kx,ky,lat,RdKm){
+  var b=beta(lat),Rd=RdKm*1000,a=1/(Rd*Rd),D=kx*kx+ky*ky+a;
+  var omega=-b*kx/D;
+  return{omega:omega,
+    phaseX:(kx!==0?omega/kx:-b/D),
+    groupX:b*(kx*kx-ky*ky-a)/(D*D),
+    groupY:2*b*kx*ky/(D*D),
+    periodDays:(omega!==0?Math.abs(2*Math.PI/omega)/86400:Infinity)};
+}
+function ei(i,j){return j*NX+i;}
+function ui(i,j){return j*(NX+1)+i;}
+function vi(i,j){return j*NX+i;}
+function init(mode){
+  if(mode)state.mode=mode;
+  var kx=2*Math.PI/(state.lambdaXKm*1000),ky=2*Math.PI/(state.lambdaYKm*1000);
+  var x0=LX*0.62,y0=LY*0.5,sigma=560e3;
+  for(var j=0;j<NY;j++)for(var i=0;i<NX;i++){
+    var x=(i+0.5)*DX,y=(j+0.5)*DY,val=0;
+    var r2=(x-x0)*(x-x0)+(y-y0)*(y-y0);
+    if(state.mode==='packet')val=state.amp*Math.exp(-r2/(2*sigma*sigma))*Math.cos(kx*(x-x0))*Math.cos(ky*(y-y0));
+    else if(state.mode==='plane')val=state.amp*Math.cos(kx*x+ky*y);
+    else val=state.amp*Math.exp(-r2/(2*sigma*sigma));
+    eta[ei(i,j)]=val;
+  }
+  // geostrophic initial velocities from eta gradients
+  var d=derived(),f=d.f0||1e-5,gp=d.gp;
+  u.fill(0);v.fill(0);
+  function E(i,j){i=Math.max(0,Math.min(NX-1,i));j=Math.max(0,Math.min(NY-1,j));return eta[ei(i,j)];}
+  for(var j2=0;j2<NY;j2++)for(var i2=1;i2<NX;i2++){
+    var dEdy=((E(i2,j2+1)-E(i2,j2-1))+(E(i2-1,j2+1)-E(i2-1,j2-1)))/(4*DY);
+    u[ui(i2,j2)]=-(gp/f)*dEdy;
+  }
+  for(var j3=1;j3<NY;j3++)for(var i3=0;i3<NX;i3++){
+    var dEdx=((E(i3+1,j3)-E(i3-1,j3))+(E(i3+1,j3-1)-E(i3-1,j3-1)))/(4*DX);
+    v[vi(i3,j3)]=(gp/f)*dEdx;
+  }
+  state.t=0;state.steps=0;
+  render();
+}
+// RHS of semi-discrete system; state vectors packed as [eta,u,v] views via objects
+function rhs(e,uu,vv,de,du,dv){
+  var d=derived(),gp=d.gp,f0=d.f0,b=d.beta;
+  var i,j;
+  for(j=0;j<NY;j++)for(i=0;i<NX;i++){
+    de[ei(i,j)]=-H*((uu[ui(i+1,j)]-uu[ui(i,j)])/DX+(vv[vi(i,j+1)]-vv[vi(i,j)])/DY);
+  }
+  du.fill(0);dv.fill(0);
+  for(j=0;j<NY;j++){
+    var y=(j+0.5)*DY-LY/2,f=f0+b*y;
+    for(i=1;i<NX;i++){
+      var vavg=0.25*(vv[vi(i-1,j)]+vv[vi(i-1,j+1)]+vv[vi(i,j)]+vv[vi(i,j+1)]);
+      du[ui(i,j)]=f*vavg-gp*(e[ei(i,j)]-e[ei(i-1,j)])/DX;
+    }
+  }
+  for(j=1;j<NY;j++){
+    var yv=j*DY-LY/2,fv=f0+b*yv;
+    for(i=0;i<NX;i++){
+      var uavg=0.25*(uu[ui(i,j-1)]+uu[ui(i+1,j-1)]+uu[ui(i,j)]+uu[ui(i+1,j)]);
+      dv[vi(i,j)]=-fv*uavg-gp*(e[ei(i,j)]-e[ei(i,j-1)])/DY;
+    }
+  }
+}
+var tmp={};
+['e','uu','vv','k1e','k1u','k1v','k2e','k2u','k2v','k3e','k3u','k3v','k4e','k4u','k4v'].forEach(function(k){
+  var last=k.charAt(k.length-1);
+  tmp[k]=new Float64Array(last==='u'?(NX+1)*NY:(last==='v'?NX*(NY+1):NX*NY));
+});
+function stepOnce(){
+  var dt=derived().dt,i;
+  rhs(eta,u,v,tmp.k1e,tmp.k1u,tmp.k1v);
+  for(i=0;i<eta.length;i++)tmp.e[i]=eta[i]+0.5*dt*tmp.k1e[i];
+  for(i=0;i<u.length;i++)tmp.uu[i]=u[i]+0.5*dt*tmp.k1u[i];
+  for(i=0;i<v.length;i++)tmp.vv[i]=v[i]+0.5*dt*tmp.k1v[i];
+  rhs(tmp.e,tmp.uu,tmp.vv,tmp.k2e,tmp.k2u,tmp.k2v);
+  for(i=0;i<eta.length;i++)tmp.e[i]=eta[i]+0.5*dt*tmp.k2e[i];
+  for(i=0;i<u.length;i++)tmp.uu[i]=u[i]+0.5*dt*tmp.k2u[i];
+  for(i=0;i<v.length;i++)tmp.vv[i]=v[i]+0.5*dt*tmp.k2v[i];
+  rhs(tmp.e,tmp.uu,tmp.vv,tmp.k3e,tmp.k3u,tmp.k3v);
+  for(i=0;i<eta.length;i++)tmp.e[i]=eta[i]+dt*tmp.k3e[i];
+  for(i=0;i<u.length;i++)tmp.uu[i]=u[i]+dt*tmp.k3u[i];
+  for(i=0;i<v.length;i++)tmp.vv[i]=v[i]+dt*tmp.k3v[i];
+  rhs(tmp.e,tmp.uu,tmp.vv,tmp.k4e,tmp.k4u,tmp.k4v);
+  for(i=0;i<eta.length;i++)eta[i]+=dt/6*(tmp.k1e[i]+2*tmp.k2e[i]+2*tmp.k3e[i]+tmp.k4e[i]);
+  for(i=0;i<u.length;i++)u[i]+=dt/6*(tmp.k1u[i]+2*tmp.k2u[i]+2*tmp.k3u[i]+tmp.k4u[i]);
+  for(i=0;i<v.length;i++)v[i]+=dt/6*(tmp.k1v[i]+2*tmp.k2v[i]+2*tmp.k3v[i]+tmp.k4v[i]);
+  state.t+=dt;state.steps++;
+}
+function step(n){for(var s=0;s<n;s++)stepOnce();}
+function energy(){ // per unit area, J/m^2 (approx: face velocities averaged)
+  var d=derived(),ke=0,pe=0,i;
+  for(i=0;i<u.length;i++)ke+=u[i]*u[i];
+  for(i=0;i<v.length;i++)ke+=v[i]*v[i];
+  ke=0.5*H*ke/(NX*NY);
+  for(i=0;i<eta.length;i++)pe+=eta[i]*eta[i];
+  pe=0.5*d.gp*pe/(NX*NY);
+  return{kinetic:ke,potential:pe,total:ke+pe};
+}
+function meanEta(){var s=0;for(var i=0;i<eta.length;i++)s+=eta[i];return s/eta.length;}
+function maxAbsEta(){var m=0;for(var i=0;i<eta.length;i++)m=Math.max(m,Math.abs(eta[i]));return m;}
+function centroid(){ // eta^2 weighted centroid, km
+  var sx=0,sy=0,sw=0;
+  for(var j=0;j<NY;j++)for(var i=0;i<NX;i++){
+    var w=eta[ei(i,j)]*eta[ei(i,j)];sw+=w;sx+=w*(i+0.5)*DX/1000;sy+=w*(j+0.5)*DY/1000;
+  }
+  return sw>0?{xKm:sx/sw,yKm:sy/sw}:{xKm:NaN,yKm:NaN};
+}
+function boundaryMax(){
+  var m=0,j,i;
+  for(j=0;j<NY;j++){m=Math.max(m,Math.abs(u[ui(0,j)]),Math.abs(u[ui(NX,j)]));}
+  for(i=0;i<NX;i++){m=Math.max(m,Math.abs(v[vi(i,0)]),Math.abs(v[vi(i,NY)]));}
+  return m;
+}
+
+var $=function(id){return document.getElementById(id);};
+function stat(k,v,unit){return '<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+' <span class="u">'+unit+'</span></div></div>';}
+function etaColor(e,scale){
+  var t=Math.max(-1,Math.min(1,e/scale));
+  if(t>=0)return 'rgb('+Math.round(18+237*t)+','+Math.round(58+80*(1-t))+','+Math.round(88*(1-t))+')';
+  var s=-t;return 'rgb('+Math.round(18*(1-s))+','+Math.round(58+34*(1-s))+','+Math.round(88+167*s)+')';
+}
+function drawArrow(ctx,x0,y0,x1,y1,color,width){
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=width||1.6;
+  ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();
+  var ang=Math.atan2(y1-y0,x1-x0),s=7;
+  ctx.beginPath();ctx.moveTo(x1,y1);
+  ctx.lineTo(x1-s*Math.cos(ang-0.45),y1-s*Math.sin(ang-0.45));
+  ctx.lineTo(x1-s*Math.cos(ang+0.45),y1-s*Math.sin(ang+0.45));
+  ctx.closePath();ctx.fill();
+}
+function draw(){
+  var cv=$('map'),ctx=cv&&cv.getContext?cv.getContext('2d'):null;if(!ctx)return;
+  var W=cv.width,Hh=cv.height,cw=W/NX,ch=Hh/NY,scale=Math.max(state.amp,maxAbsEta());
+  ctx.clearRect(0,0,W,Hh);
+  for(var j=0;j<NY;j++)for(var i=0;i<NX;i++){
+    ctx.fillStyle=etaColor(eta[ei(i,j)],scale);
+    ctx.fillRect(i*cw,Hh-(j+1)*ch,cw+1,ch+1);
+  }
+  // velocity arrows at centers
+  var vmax=1e-9;
+  for(var a=0;a<u.length;a++)vmax=Math.max(vmax,Math.abs(u[a]));
+  for(var b2=0;b2<v.length;b2++)vmax=Math.max(vmax,Math.abs(v[b2]));
+  for(var j2=2;j2<NY;j2+=4)for(var i2=2;i2<NX;i2+=4){
+    var uc=0.5*(u[ui(i2,j2)]+u[ui(i2+1,j2)]),vc=0.5*(v[vi(i2,j2)]+v[vi(i2,j2+1)]);
+    var sp=Math.hypot(uc,vc);if(sp<0.08*vmax)continue;
+    var x=(i2+0.5)*cw,y=Hh-(j2+0.5)*ch,len=7+26*(sp/vmax);
+    drawArrow(ctx,x,y,x+uc/sp*len,y-vc/sp*len,'rgba(255,255,255,.9)',1.6);
+  }
+  // theoretical phase/group arrows, top-right
+  var kx=2*Math.PI/(state.lambdaXKm*1000),ky=2*Math.PI/(state.lambdaYKm*1000);
+  var disp=dispersion(kx,ky,state.lat,state.RdKm);
+  var bx=W-150,by=64,asc=260; // px per (m/s)
+  ctx.fillStyle='rgba(4,13,26,.78)';ctx.fillRect(W-268,10,258,112);
+  ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(bx-70,by);ctx.lineTo(bx+70,by);ctx.moveTo(bx,by-44);ctx.lineTo(bx,by+44);ctx.stroke();
+  drawArrow(ctx,bx,by,bx+disp.phaseX*asc,by,'#ffb454',3);
+  drawArrow(ctx,bx,by,bx+disp.groupX*asc,by-disp.groupY*asc,'#41d9c3',3);
+  ctx.font='14px system-ui';
+  ctx.fillStyle='#ffb454';ctx.fillText('相速 '+(disp.phaseX*100).toFixed(1)+' cm/s',W-258,34);
+  ctx.fillStyle='#41d9c3';ctx.fillText('群速 ('+(disp.groupX*100).toFixed(1)+', '+(disp.groupY*100).toFixed(1)+') cm/s',W-258,114);
+  ctx.fillStyle='#eaf3fb';ctx.fillText('西邊界（反射）',12,Hh-12);
+  ctx.fillText('t = '+(state.t/86400).toFixed(1)+' 天',12,26);
+}
+function render(){
+  $('latVal').textContent=(state.lat>0?state.lat+'°N':(state.lat<0?(-state.lat)+'°S':'0°'));
+  $('rdVal').textContent=state.RdKm+' km';
+  $('lxVal').textContent=state.lambdaXKm+' km';
+  $('lyVal').textContent=state.lambdaYKm+' km';
+  $('ampVal').textContent=state.amp.toFixed(2)+' m';
+  $('speedVal').textContent=state.speed+' 步/畫面';
+  $('warn').textContent=Math.abs(state.lat)<10?'⚠ 緯度接近赤道：f₀ → 0，β 平面地轉尺度失效，以下僅為公式示意。':'';
+  var d=derived();
+  var kx=2*Math.PI/(state.lambdaXKm*1000),ky=2*Math.PI/(state.lambdaYKm*1000);
+  var disp=dispersion(kx,ky,state.lat,state.RdKm);
+  var en=energy(),cen=centroid();
+  $('clock').textContent='模擬時間 '+(state.t/86400).toFixed(2)+' 天 · '+state.steps+' 步 · dt='+(d.dt/60).toFixed(1)+' 分';
+  $('stats').innerHTML=
+    stat('f₀',(d.f0*1e4).toFixed(3),'×10⁻⁴ s⁻¹')+
+    stat('β',(d.beta*1e11).toFixed(2),'×10⁻¹¹ m⁻¹s⁻¹')+
+    stat('重力波速 √(g′H)',d.c.toFixed(1),'m/s')+
+    stat('理論相速 c_px',(disp.phaseX*100).toFixed(2),'cm/s（向西）')+
+    stat('理論群速 c_gx',(disp.groupX*100).toFixed(2),'cm/s')+
+    stat('理論群速 c_gy',(disp.groupY*100).toFixed(2),'cm/s')+
+    stat('波週期',disp.periodDays.toFixed(1),'天')+
+    stat('長波極限 −βR_d²',(-d.beta*d.Rd*d.Rd*100).toFixed(2),'cm/s')+
+    stat('總能量密度',en.total.toExponential(2),'J/m²')+
+    stat('平均 η',meanEta().toExponential(1),'m（守恆）')+
+    stat('η² 能量重心','('+cen.xKm.toFixed(0)+', '+cen.yKm.toFixed(0)+')','km')+
+    stat('最大 |η|',maxAbsEta().toFixed(3),'m');
+  draw();
+}
+var rafId=null;
+function loop(){
+  if(!state.playing)return;
+  step(state.speed);render();
+  if(typeof requestAnimationFrame==='function')rafId=requestAnimationFrame(loop);
+}
+function setPlaying(p){
+  state.playing=p;
+  $('playBtn').textContent=p?'⏸ 暫停':'▶ 播放';
+  if(p)loop();else if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);
+}
+$('playBtn').addEventListener('click',function(){setPlaying(!state.playing);});
+$('stepBtn').addEventListener('click',function(){step(20);render();});
+$('resetBtn').addEventListener('click',function(){init();});
+$('mode').addEventListener('change',function(){init($('mode').value);});
+function bind(id,fn,reinit){var el=$(id);if(el)el.addEventListener('input',function(){
+  fn(parseFloat(el.value));if(reinit)init();else render();});}
+bind('lat',function(v){state.lat=v;},true);
+bind('rd',function(v){state.RdKm=v;},true);
+bind('lx',function(v){state.lambdaXKm=v;},true);
+bind('ly',function(v){state.lambdaYKm=v;},true);
+bind('amp',function(v){state.amp=v;},true);
+bind('speed',function(v){state.speed=Math.round(v);},false);
+init('packet');
+if(typeof requestAnimationFrame==='function')rafId=requestAnimationFrame(loop);
+window.__app={state:state,eta:eta,u:u,v:v,NX:NX,NY:NY,DX:DX,DY:DY,
+  coriolis:coriolis,beta:beta,derived:derived,dispersion:dispersion,
+  init:init,step:step,energy:energy,meanEta:meanEta,maxAbsEta:maxAbsEta,
+  centroid:centroid,boundaryMax:boundaryMax,setPlaying:setPlaying,render:render,
+  setParams:function(p){Object.assign(state,p);init(state.mode);}};
+})();
+</script>
+</body>
+</html>
